@@ -379,7 +379,10 @@ M02
         cut_x_position?: number, 
         end_z = this.minZ,
         reset_cut_end_offset: boolean = true,
+        climb = true,
     ) {
+        const direction = climb ? 1 : -1;
+
         this.resetZ();
         if (typeof cut_x_position === 'number') {
             this.setX(cut_x_position);
@@ -395,11 +398,11 @@ M02
 
         while (this.z > (end_z + this.#step_down)) {
             this.stepDown();
-            this.rotate4thAxis(360);
+            this.rotate4thAxis(360 * direction);
         }
         if (this.z > end_z) {
             this.moveZ(end_z);
-            this.rotate4thAxis(360);
+            this.rotate4thAxis(360 * direction);
         }
         this.resetZ();
 
@@ -413,27 +416,76 @@ M02
         }
     }
 
-    millToRadius(
+    millToRadiusSmooth(
         min_x: number, 
         max_x: number, 
         radius: number, 
-        x_step_amount = this.#half_bit
+        x_step_amount = this.#half_bit,
+        climb = true,
     ) {
         this.resetZ();
         this.resetY();
 
         const min = Math.min(min_x, max_x);
         const max = Math.max(min_x, max_x);
+        const direction = climb ? 1 : -1;
+
+        const spins = Math.ceil((max - min) / x_step_amount);
+
+        this.moveX(max - this.#half_bit);
 
         const radiusPass = () => {
-            this.rotate4thAxis(360);
+            this.rotate4thAxis(360 * direction);
+
+            const distanceX = max - min;
+            const deg = 360 * spins * direction;
+            this.moveXRelativeWithRotation(-distanceX, deg);
+
+            this.rotate4thAxis(360 * direction);
+        }
+
+        while (this.z > radius + this.#step_down) {
+            this.stepDown();
+            
+            radiusPass();
+
+            // Give Z clearance and reset X
+            this.moveZRelative(2);
+            this.moveX(max - this.#half_bit);
+            this.moveZRelative(-2);
+        }
+
+        if (this.z > radius) {
+            this.moveZ(radius);
+            radiusPass();
+        }
+
+        this.resetZ();
+    }
+
+    millToRadius(
+        min_x: number, 
+        max_x: number, 
+        radius: number, 
+        x_step_amount = this.#half_bit,
+        climb = true,
+    ) {
+        this.resetZ();
+        this.resetY();
+
+        const min = Math.min(min_x, max_x);
+        const max = Math.max(min_x, max_x);
+        const direction = climb ? 1 : -1;
+
+        const radiusPass = () => {
+            this.rotate4thAxis(360 * direction);
             while (this.x > (min + this.#half_bit + x_step_amount)) {
                 this.moveXRelative(-x_step_amount);
-                this.rotate4thAxis(360);
+                this.rotate4thAxis(360 * direction);
             }
             if (this.x  > (min + this.#half_bit)) {
                 this.moveX(min + this.#half_bit);
-                this.rotate4thAxis(360);
+                this.rotate4thAxis(360 * direction);
             }
         }
 
@@ -487,29 +539,36 @@ M02
         this.#output += `G2 X${this.#x.toFixed(2)} Y${this.#y.toFixed(2)} I${circleOffset.toFixed(2)} J0 \n`;
     }
 
+    #counterClockwiseCircleFromLeft(circleOffset: number) {
+        this.#output += `G3 X${this.#x.toFixed(2)} Y${this.#y.toFixed(2)} I${circleOffset.toFixed(2)} J0 \n`;
+    }
+
     cutHole(
         radius: number, 
         hole_x_position?: number, 
-        end_z = this.minZ
+        end_z = this.minZ,
+        climb = true,
     ) {
         this.resetZ();
 
         const circleOffset = radius - this.#half_bit;
+        const circleFunction = climb ? this.#clockwiseCircleFromLeft.bind(this) : this.#counterClockwiseCircleFromLeft.bind(this);
+
         if (typeof hole_x_position === 'number') {
             this.moveX(hole_x_position - circleOffset);
         } else {
             this.moveXRelative(-circleOffset);
         }
 
-        this.#clockwiseCircleFromLeft(circleOffset);
+        circleFunction(circleOffset);
 
         while (this.z > end_z + this.#step_down) {
             this.stepDown();
-            this.#clockwiseCircleFromLeft(circleOffset);
+            circleFunction(circleOffset);
         }
         if (this.z > end_z) {
             this.moveZ(end_z);
-            this.#clockwiseCircleFromLeft(circleOffset);
+            circleFunction(circleOffset);
         }
 
         this.moveXRelative(circleOffset);

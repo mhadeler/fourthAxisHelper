@@ -60,12 +60,13 @@ export default class FourthAxisHelper {
     stepDown(step_amount?: number): void;
     rotate4thAxis(degrees: number, speed?: number): void;
     rotate4thAxisRapid(degrees: number): void;
-    cutRingAtLength(cut_end?: 'head' | 'tail' | 'center', cut_x_position?: number, end_z?: number, reset_cut_end_offset?: boolean): void;
-    millToRadius(min_x: number, max_x: number, radius: number, x_step_amount?: number): void;
+    cutRingAtLength(cut_end?: 'head' | 'tail' | 'center', cut_x_position?: number, end_z?: number, reset_cut_end_offset?: boolean, climb?: boolean): void;
+    millToRadiusSmooth(min_x: number, max_x: number, radius: number, x_step_amount?: number, climb?: boolean): void;
+    millToRadius(min_x: number, max_x: number, radius: number, x_step_amount?: number, climb?: boolean): void;
     clockwiseArc(relative_end_x: number, relative_end_y: number, relative_center_x: number, relative_center_y: number): void;
     counterClockwiseArc(relative_end_x: number, relative_end_y: number, relative_center_x: number, relative_center_y: number): void;
     addCustomGCode(custom_code: string): void;
-    cutHole(radius: number, hole_x_position?: number, end_z?: number): void;
+    cutHole(radius: number, hole_x_position?: number, end_z?: number, climb?: boolean): void;
     flatten(min_x: number, max_x: number, y_deviation: number, end_z: number, step_amount?: number): void;
     peckPlunge(step: number, x_position?: number, y_position?: number, end_z?: number, feed_rate?: number): void;
     plunge(x_position?: number, y_position?: number, end_z?: number, feed_rate?: number): void;
