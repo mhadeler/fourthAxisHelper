@@ -31,6 +31,7 @@ export default class FourthAxisHelper {
     get z(): number;
     get current_tool(): Tool;
     move(x_position?: number, y_position?: number, z_position?: number, degrees?: number): void;
+    moveRapid(x_position?: number, y_position?: number, z_position?: number, degrees?: number): void;
     moveRelative(x_relative?: number, y_relative?: number, z_relative?: number, degrees?: number): void;
     setX(xVal: number): void;
     setXRelative(relAmount: number): void;
@@ -70,6 +71,22 @@ export default class FourthAxisHelper {
     flatten(min_x: number, max_x: number, y_deviation: number, end_z: number, step_amount?: number): void;
     peckPlunge(step: number, x_position?: number, y_position?: number, end_z?: number, feed_rate?: number): void;
     plunge(x_position?: number, y_position?: number, end_z?: number, feed_rate?: number): void;
+    millThreads(majorDiameter: number, // Nominal thread diameter (e.g., 6 for M6)
+    pitch: number, // Thread pitch (e.g., 1.0 for M6x1.0)
+    depth: number, // Positive depth to cut (e.g., 10 for 10mm deep)
+    passes?: number, // Number of radial step-over passes
+    x?: number, // Hole center X
+    y?: number, // Hole center Y
+    feedrate?: number): void;
+    millExternalThreads(majorDiameter: number, // Nominal outer diameter of the post (e.g., 6 for M6)
+    pitch: number, // Thread pitch (e.g., 1.0 for M6x1.0)
+    depth: number, // Positive length of thread to cut (e.g., 10 for 10mm)
+    passes?: number, // Number of radial step-over passes
+    x?: number, // Post center X
+    y?: number, // Post center Y
+    feedrate?: number): void;
+    millThreadsLeftHanded(majorDiameter: number, pitch: number, depth: number, passes?: number, x?: number, y?: number, feedrate?: number): void;
+    millExternalThreadsLeftHanded(majorDiameter: number, pitch: number, depth: number, passes?: number, x?: number, y?: number, feedrate?: number): void;
     toolChange(toolNum?: number): void;
     generateGCode(file: string): void;
 }

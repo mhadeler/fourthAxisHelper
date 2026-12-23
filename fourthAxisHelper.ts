@@ -155,6 +155,34 @@ M02
         this.#output += line;
     }
 
+    moveRapid(
+        x_position?: number,
+        y_position?: number,
+        z_position?: number,
+        degrees?: number,
+    ) {
+        let line = 'G0 ';
+
+        if (x_position) {
+            this.setX(x_position);
+            line += `X${this.#x.toFixed(2)} `
+        }
+        if (y_position) {
+            this.setY(y_position);
+            line += `Y${this.#y.toFixed(2)} `
+        }
+        if (z_position) {
+            this.setZ(z_position);
+            line += `Z${this.#z.toFixed(2)} `
+        }
+        if (degrees) {
+            this.#a += degrees;
+            line += `A${this.#a.toFixed(0)} `
+        }
+        line += `\n`;
+        this.#output += line;
+    }
+
     moveRelative(
         x_relative?: number,
         y_relative?: number,
@@ -658,6 +686,237 @@ M02
             this.#current_tool.plunge_feed_rate = temp_feed_rate;
         } else {
             this.moveZ(end_z);
+            this.resetZ();
+        }
+    }
+
+    millThreads(
+        majorDiameter: number,                                  // Nominal thread diameter (e.g., 6 for M6)
+        pitch: number,                                          // Thread pitch (e.g., 1.0 for M6x1.0)
+        depth: number,                                          // Positive depth to cut (e.g., 10 for 10mm deep)
+        passes: number = 1,                                     // Number of radial step-over passes
+        x: number = this.#x,                                    // Hole center X
+        y: number = this.#y,                                    // Hole center Y
+        feedrate: number = this.#current_tool.feed_rate,        // Linear feedrate in mm/min
+    ) {
+        const fullCutRadius = (majorDiameter - this.#current_tool.bit_width) / 2;
+        if (fullCutRadius <= 0) {
+            throw new Error("Tool diameter must be smaller than major diameter.");
+        }
+
+        // Calculate helical passes from bottom to top (climb milling for RH internal threads)
+        const totalTurns = depth / pitch;
+        const fullTurns = Math.floor(totalTurns);
+        const partialTurn = totalTurns - fullTurns;
+
+        for (let pass = 1; pass <= passes; pass++) {
+            const cutRadius = fullCutRadius * (pass / passes);
+            const leadInRadius = cutRadius / 2;
+            let currentZ = -depth;
+
+            // 1. Rapid to center, then plunge to bottom of hole
+            this.#output += `; --- Pass ${pass} of ${passes} (Radius: ${cutRadius.toFixed(4)}mm) ---`;
+            this.moveRapid(x, y);
+            this.moveZ(currentZ);
+
+            // 2. Helical arc lead-in (180 degrees from center to +X wall, rising half a pitch)
+            currentZ += pitch / 2;
+            this.#output += `G3 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} `
+                + `I${leadInRadius.toFixed(4)} J0 F${feedrate} \n`;
+
+            // 3. Full 360-degree helical revolutions moving upward
+            for (let turn = 0; turn < fullTurns; turn++) {
+                currentZ += pitch;
+                this.#output += `G3 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0 \n`;
+            }
+
+            // 4. Remaining partial revolution (if depth isn't an exact multiple of pitch)
+            if (partialTurn > 0.001) {
+                const endAngle = partialTurn * 2 * Math.PI;
+                const endX = x + cutRadius * Math.cos(endAngle);
+                const endY = y + cutRadius * Math.sin(endAngle);
+                currentZ += pitch * partialTurn;
+                this.#output += `G3 X${endX.toFixed(4)} Y${endY.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0 \n`;
+            }
+
+            // 5. Return to hole center before retracting so the tool clears the threads
+            this.moveRapid(x, y);
+            this.resetZ();
+        }
+
+    }
+
+    millExternalThreads(
+        majorDiameter: number,                                  // Nominal outer diameter of the post (e.g., 6 for M6)
+        pitch: number,                                          // Thread pitch (e.g., 1.0 for M6x1.0)
+        depth: number,                                          // Positive length of thread to cut (e.g., 10 for 10mm)
+        passes: number = 1,                                     // Number of radial step-over passes
+        x: number = this.#x,                                    // Post center X
+        y: number = this.#y,                                    // Post center Y
+        feedrate: number = this.#current_tool.feed_rate,        // Linear feedrate in mm/min
+    ) {
+        const toolDiameter = this.#current_tool.bit_width;
+        const toolRadius = toolDiameter / 2;
+        const threadDepth = 0.6134 * pitch;
+        const fullCutRadius = (majorDiameter / 2) - threadDepth + toolRadius;
+
+        const totalTurns = depth / pitch;
+        const fullTurns = Math.floor(totalTurns);
+        const partialTurn = totalTurns - fullTurns;
+        const clearance = toolRadius + 1.0;
+
+        for (let pass = 1; pass <= passes; pass++) {
+            const radialOffset = threadDepth * (1 - pass / passes);
+            const cutRadius = fullCutRadius + radialOffset;
+            let currentZ = pitch / 2;
+
+            const entryX = x + cutRadius + clearance;
+            const leadInRadius = clearance / 2;
+
+            this.#output += `; --- External RH Pass ${pass} of ${passes} (R=${cutRadius.toFixed(4)}mm) ---\n`;
+            this.moveRapid(entryX, y);
+            this.moveZ(currentZ);
+
+            currentZ -= pitch / 2;
+            this.#output += `G2 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                `I${(-leadInRadius).toFixed(4)} J0 F${feedrate}\n`;
+
+            for (let turn = 0; turn < fullTurns; turn++) {
+                currentZ -= pitch;
+                this.#output += `G2 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            let endAngle = 0;
+            if (partialTurn > 0.001) {
+                endAngle = -partialTurn * 2 * Math.PI;
+                const endX = x + cutRadius * Math.cos(endAngle);
+                const endY = y + cutRadius * Math.sin(endAngle);
+                currentZ -= pitch * partialTurn;
+                this.#output += `G2 X${endX.toFixed(4)} Y${endY.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            const exitRadius = cutRadius + clearance;
+            const exitX = x + exitRadius * Math.cos(endAngle);
+            const exitY = y + exitRadius * Math.sin(endAngle);
+            this.move(exitX, exitY);
+
+            this.resetZ();
+        }
+    }
+
+    millThreadsLeftHanded(
+        majorDiameter: number,
+        pitch: number,
+        depth: number,
+        passes: number = 1,
+        x: number = this.#x,
+        y: number = this.#y,
+        feedrate: number = this.#current_tool.feed_rate,
+    ) {
+        const toolDiameter = this.#current_tool.bit_width;
+        const fullCutRadius = (majorDiameter - toolDiameter) / 2;
+        if (fullCutRadius <= 0) {
+            throw new Error("Tool diameter must be smaller than major diameter.");
+        }
+
+        const threadDepth = 0.6134 * pitch;
+        const totalTurns = depth / pitch;
+        const fullTurns = Math.floor(totalTurns);
+        const partialTurn = totalTurns - fullTurns;
+
+        for (let pass = 1; pass <= passes; pass++) {
+            const radialOffset = threadDepth * (1 - pass / passes);
+            const cutRadius = fullCutRadius - radialOffset;
+            const leadInRadius = cutRadius / 2;
+            let currentZ = pitch / 2;
+
+            this.#output += `; --- Internal LH Pass ${pass} of ${passes} (R=${cutRadius.toFixed(4)}mm) ---\n`;
+            this.moveRapid(x, y);
+            this.moveZ(currentZ);
+
+            currentZ -= pitch / 2;
+            this.#output += `G2 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                `I${leadInRadius.toFixed(4)} J0 F${feedrate}\n`;
+
+            for (let turn = 0; turn < fullTurns; turn++) {
+                currentZ -= pitch;
+                this.#output += `G2 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            if (partialTurn > 0.001) {
+                const endAngle = -partialTurn * 2 * Math.PI;
+                const endX = x + cutRadius * Math.cos(endAngle);
+                const endY = y + cutRadius * Math.sin(endAngle);
+                currentZ -= pitch * partialTurn;
+                this.#output += `G2 X${endX.toFixed(4)} Y${endY.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            this.move(x, y);
+            this.resetZ();
+        }
+    }
+
+    millExternalThreadsLeftHanded(
+        majorDiameter: number,
+        pitch: number,
+        depth: number,
+        passes: number = 1,
+        x: number = this.#x,
+        y: number = this.#y,
+        feedrate: number = this.#current_tool.feed_rate,
+    ) {
+        const toolDiameter = this.#current_tool.bit_width;
+        const toolRadius = toolDiameter / 2;
+        const threadDepth = 0.6134 * pitch;
+        const fullCutRadius = (majorDiameter / 2) - threadDepth + toolRadius;
+
+        const totalTurns = depth / pitch;
+        const fullTurns = Math.floor(totalTurns);
+        const partialTurn = totalTurns - fullTurns;
+        const clearance = toolRadius + 1.0;
+
+        for (let pass = 1; pass <= passes; pass++) {
+            const radialOffset = threadDepth * (1 - pass / passes);
+            const cutRadius = fullCutRadius + radialOffset;
+            let currentZ = -depth;
+
+            const entryX = x + cutRadius + clearance;
+            const leadInRadius = clearance / 2;
+
+            this.#output += `; --- External LH Pass ${pass} of ${passes} (R=${cutRadius.toFixed(4)}mm) ---\n`;
+            this.moveRapid(entryX, y);
+            this.moveZ(currentZ);
+
+            currentZ += pitch / 2;
+            this.#output += `G3 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                `I${(-leadInRadius).toFixed(4)} J0 F${feedrate}\n`;
+
+            for (let turn = 0; turn < fullTurns; turn++) {
+                currentZ += pitch;
+                this.#output += `G3 X${(x + cutRadius).toFixed(4)} Y${y.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            let endAngle = 0;
+            if (partialTurn > 0.001) {
+                endAngle = partialTurn * 2 * Math.PI;
+                const endX = x + cutRadius * Math.cos(endAngle);
+                const endY = y + cutRadius * Math.sin(endAngle);
+                currentZ += pitch * partialTurn;
+                this.#output += `G3 X${endX.toFixed(4)} Y${endY.toFixed(4)} Z${currentZ.toFixed(4)} ` +
+                    `I${(-cutRadius).toFixed(4)} J0\n`;
+            }
+
+            const exitRadius = cutRadius + clearance;
+            const exitX = x + exitRadius * Math.cos(endAngle);
+            const exitY = y + exitRadius * Math.sin(endAngle);
+            this.move(exitX, exitY);
             this.resetZ();
         }
     }
